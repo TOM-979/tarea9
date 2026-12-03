@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "dark-glow",
+        "value": "*",
+        "files": [
+          "index.html"
+        ],
+        "createdAt": "2026-12-03T19:50:31.085Z",
+        "reason": "Domain-appropriate: simulated lamp and alarm light, glow comes from the lab guide"
+      }
+    ]
+  }
+}

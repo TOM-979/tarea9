@@ -1,0 +1,584 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0b1114">
+<title>Domótica por Voz con TensorFlow.js - SENATI</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap">
+<style>
+    :root {
+        color-scheme: dark;
+        --fondo: #0b1114;
+        --panel: #121b1f;
+        --alto: #1a252a;
+        --linea: #25343a;
+        --texto: #eef4f3;
+        --suave: #93a7a8;
+        --voz: #4fd1b5;
+        --luz: #ffc857;
+        --peligro: #ff5d5d;
+        --salida: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { background: var(--fondo); }
+    body {
+        font-family: Manrope, 'Segoe UI', system-ui, sans-serif;
+        color: var(--texto);
+        font-size: 14px;
+        line-height: 1.5;
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+    }
+    ::selection { background: var(--voz); color: var(--fondo); }
+    svg { display: block; }
+
+    /* Barra superior */
+    header { border-bottom: 1px solid var(--linea); }
+    .barra, main { width: 100%; padding-inline: 20px; }
+    .barra { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; padding-block: 14px; }
+    .marca { display: flex; align-items: center; gap: 12px; margin-right: auto; }
+    .marca svg { width: 38px; height: 38px; flex: none; }
+    h1 { font-size: 19px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.3; }
+    .marca p { color: var(--suave); font-size: 12.5px; }
+    #estadoSistema { display: flex; align-items: center; gap: 9px; color: var(--suave); font-weight: 600; max-width: 46ch; }
+    #estadoSistema::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--suave); }
+    #estadoSistema[data-activo="true"] { color: var(--texto); }
+    #estadoSistema[data-activo="true"]::before { background: var(--voz); animation: latido 1.6s ease-in-out infinite; }
+    @keyframes latido { 50% { opacity: 0.35; } }
+    .botones { display: flex; gap: 8px; }
+
+    button {
+        font: inherit;
+        font-weight: 700;
+        color: var(--texto);
+        background: var(--alto);
+        border: 1px solid var(--linea);
+        border-radius: 8px;
+        min-height: 40px;
+        padding: 8px 16px;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+        transition: background-color 150ms ease, border-color 150ms ease, transform 120ms var(--salida), opacity 150ms ease;
+    }
+    button:active:not(:disabled) { transform: scale(0.97); }
+    button:disabled { cursor: not-allowed; opacity: 0.42; }
+    :focus-visible { outline: 2px solid var(--voz); outline-offset: 2px; }
+    #btnIniciar { background: var(--voz); border-color: var(--voz); color: #06231d; }
+    @media (hover: hover) and (pointer: fine) {
+        button:hover:not(:disabled) { border-color: #4a6269; }
+        #btnIniciar:hover:not(:disabled) { background: #6fdcc4; border-color: #6fdcc4; }
+        tbody tr:hover { background: var(--alto); }
+    }
+
+    /* Rejilla */
+    main { flex: 1; min-height: 0; display: grid; gap: 14px; padding-block: 14px 18px;
+           grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.9fr);
+           grid-template-rows: max-content minmax(360px, 1.75fr) minmax(170px, 1fr);
+           grid-template-areas: "resumen resumen resumen" "sala sala comandos" "audio historial historial"; }
+    #resumen { grid-area: resumen; } #habitacion { grid-area: sala; } #pComandos { grid-area: comandos; }
+    #pAudio { grid-area: audio; } #pHistorial { grid-area: historial; }
+
+    /* Resumen de la sesión */
+    #resumen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--linea); border: 1px solid var(--linea); border-radius: 14px; overflow: hidden; }
+    #resumen div { background: var(--panel); padding: 13px 18px; min-width: 0; }
+    #resumen dt { color: var(--suave); font-size: 12.5px; font-weight: 600; }
+    #resumen dd { font-size: 25px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.3; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #resumen small { display: block; color: var(--suave); font-size: 12px; font-weight: 500; letter-spacing: 0; overflow: hidden; text-overflow: ellipsis; }
+    .panel { background: var(--panel); border: 1px solid var(--linea); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; min-width: 0; }
+    .cabecera { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+    h2 { font-size: 14px; font-weight: 700; }
+    .nota { color: var(--suave); font-size: 12.5px; }
+
+    /* Habitación */
+    .sala { position: relative; flex: 1; min-height: 200px; overflow: hidden; background: #101a1f; }
+    .sala > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+    .sala * { transition: fill 400ms var(--salida), stroke 400ms var(--salida), opacity 400ms var(--salida); }
+    .pared { fill: #14222a; }
+    .piso { fill: #0e171b; }
+    .mueble { fill: #243b45; }
+    .mueble-2 { fill: #2d4752; }
+    .madera { fill: #3a3a36; }
+    .planta { fill: #23493f; }
+    .bombilla { fill: #4a5d63; }
+    .halo, .cono, .charco, .rojo { opacity: 0; }
+    .sirena { fill: #5a3a3d; }
+    [data-estado="encendido"] .pared { fill: #4a4032; }
+    [data-estado="encendido"] .piso { fill: #2e271f; }
+    [data-estado="encendido"] .mueble { fill: #3f7276; }
+    [data-estado="encendido"] .mueble-2 { fill: #538c8c; }
+    [data-estado="encendido"] .madera { fill: #9a7550; }
+    [data-estado="encendido"] .planta { fill: #4d9470; }
+    [data-estado="encendido"] .bombilla { fill: #fff2cc; }
+    [data-estado="encendido"] .halo,
+    [data-estado="encendido"] .cono,
+    [data-estado="encendido"] .charco { opacity: 1; }
+    [data-estado="alerta"] .sirena { fill: var(--peligro); }
+    [data-estado="alerta"] .rojo { opacity: 1; animation: parpadeo 0.6s infinite; }
+    @keyframes parpadeo { 50% { opacity: 0.25; } }
+
+    .lectura { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; padding: 16px 18px; border-top: 1px solid var(--linea); transition: background-color 250ms ease; }
+    [data-estado="encendido"] .lectura { background: #2b2519; }
+    [data-estado="alerta"] .lectura { background: #3a1c20; }
+    #estadoLuz { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; text-wrap: balance; }
+    #detalleLuz { color: var(--suave); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+    /* Comandos */
+    #probabilidades { list-style: none; flex: 1 1 0; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+    .comando { flex: 1 0 auto; display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; align-items: center; column-gap: 14px; row-gap: 7px; align-content: center; padding: 9px 18px; border-top: 1px solid var(--linea); transition: background-color 200ms ease; }
+    .comando.activo { background: var(--alto); }
+    .icono { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; background: var(--alto); color: var(--tono); grid-column: 1; grid-row: 1 / span 2; }
+    .comando.activo .icono { background: var(--tono); color: #0b1114; }
+    .icono svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .nombre { display: flex; flex-direction: column; line-height: 1.35; }
+    .nombre strong { font-size: 15px; }
+    .nombre span { color: var(--suave); font-size: 12.5px; }
+    .valor { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 15px; text-align: right; min-width: 6ch; }
+    .medidor { grid-column: 2 / 4; position: relative; height: 6px; border-radius: 3px; background: var(--linea); }
+    .relleno { height: 100%; border-radius: 3px; background: var(--tono); transform: scaleX(0); transform-origin: left; transition: transform 150ms var(--salida); }
+    .umbral { position: absolute; left: 80%; top: -4px; bottom: -4px; width: 2px; background: var(--texto); opacity: 0.55; }
+    .comando button { min-height: 32px; padding: 3px 12px; font-size: 12px; grid-column: 4; grid-row: 1 / span 2; }
+    .comando { grid-template-columns: 40px minmax(0, 1fr) auto 74px; }
+
+    /* Espectrograma */
+    .lienzo { position: relative; flex: 1; min-height: 90px; margin: 0 18px 18px; border-radius: 8px; overflow: hidden; background: #080d0f; }
+    canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+    #sinAudio { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; padding: 20px; color: var(--suave); }
+
+    /* Historial */
+    .tabla { flex: 1 1 0; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-color: var(--linea) transparent; margin-bottom: 6px; }
+    table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--linea); }
+    th:first-child, td:first-child { padding-left: 18px; }
+    th:last-child, td:last-child { padding-right: 18px; text-align: right; }
+    th { position: sticky; top: 0; background: var(--panel); color: var(--suave); font-weight: 600; font-size: 12px; }
+    td strong { color: var(--tono); }
+    tr.vacio td { text-align: center; color: var(--suave); border: 0; padding-top: 56px; }
+
+    @media (min-width: 1101px) and (min-height: 760px) {
+        body { height: 100vh; height: 100dvh; }
+    }
+    @media (min-width: 1700px) {
+        body { font-size: 15px; }
+        .nombre strong, .valor { font-size: 17px; }
+        .icono { width: 48px; height: 48px; }
+        .comando { grid-template-columns: 48px minmax(0, 1fr) auto 84px; row-gap: 10px; padding-inline: 22px; }
+        #estadoLuz { font-size: 34px; }
+    }
+    @media (max-width: 1100px) {
+        main { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none;
+               grid-template-areas: "resumen resumen" "sala sala" "comandos comandos" "audio historial"; }
+        #pHistorial { height: 280px; }
+    }
+    @media (min-width: 1101px) and (max-height: 850px) {
+        #resumen div { padding-block: 8px; }
+        #resumen dd { font-size: 20px; }
+        .lectura { padding-block: 10px; }
+        #estadoLuz { font-size: 22px; }
+        .cabecera { padding-block: 10px; }
+    }
+    @media (min-width: 1101px) and (max-width: 1500px) {
+        main { grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 1.05fr); }
+        .comando { grid-template-columns: 36px minmax(0, 1fr) auto 66px; column-gap: 10px; padding-inline: 14px; }
+        .icono { width: 36px; height: 36px; }
+        .comando button { padding-inline: 8px; }
+        .comando:not(:has(button)) .nombre { grid-column: 2; white-space: nowrap; }
+        .comando:not(:has(button)) .valor { grid-column: 4; }
+        .comando:not(:has(button)) .medidor { grid-column: 2 / 5; }
+    }
+    @media (max-width: 1100px) { #probabilidades { flex: none; overflow: visible; } }
+    [hidden] { display: none !important; }
+    @media (max-width: 940px) {
+        main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "resumen" "sala" "comandos" "audio" "historial"; }
+        #resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        #resumen dd { font-size: 20px; }
+        .barra, main { padding-inline: 14px; }
+        .botones { width: 100%; }
+        .botones button { flex: 1; }
+        .sala { min-height: 0; aspect-ratio: 800 / 460; flex: none; }
+        #probabilidades { flex: none; overflow: visible; }
+        #estadoLuz { font-size: 22px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+        *, *::before { transition: none !important; animation: none !important; }
+    }
+</style>
+</head>
+<body>
+<header>
+    <div class="barra">
+        <div class="marca">
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+                <rect width="40" height="40" rx="10" fill="#4fd1b5"/>
+                <path d="M9 19 20 10l11 9v11H9z" fill="none" stroke="#06231d" stroke-width="2.4" stroke-linejoin="round"/>
+                <path d="M16 22v4M20 19v10M24 22v4" stroke="#06231d" stroke-width="2.4" stroke-linecap="round"/>
+            </svg>
+            <div>
+                <h1>Panel de Domótica por Voz</h1>
+                <p>Reconocimiento de audio en el navegador con TensorFlow.js</p>
+            </div>
+        </div>
+        <p id="estadoSistema" role="status">Sistema en espera…</p>
+        <div class="botones">
+            <button id="btnIniciar" type="button" onclick="iniciarEscucha()">Activar Micrófono</button>
+            <button id="btnDetener" type="button" onclick="detenerEscucha()" disabled>Detener</button>
+        </div>
+    </div>
+</header>
+
+<main>
+    <dl id="resumen">
+        <div><dt>Luz principal</dt><dd><span id="kLuz">Apagada</span><small id="kTiempo">00:00 encendida en esta sesión</small></dd></div>
+        <div><dt>Comandos ejecutados</dt><dd><span id="kTotal">0</span><small id="kOrigen">0 por voz, 0 por botón</small></dd></div>
+        <div><dt>Confianza media por voz</dt><dd><span id="kMedia">–</span><small>Mínimo para actuar: 80&nbsp;%</small></dd></div>
+        <div><dt>Última orden</dt><dd><span id="kUltima">Ninguna</span><small id="kCuando">Esperando un comando</small></dd></div>
+    </dl>
+
+    <section id="habitacion" class="panel" data-estado="apagado" aria-label="Sala principal">
+        <div class="cabecera">
+            <h2>Sala principal</h2>
+            <span class="nota">Simulación en pantalla</span>
+        </div>
+        <div class="sala">
+            <svg viewBox="0 52 800 388" preserveAspectRatio="xMidYMax meet" overflow="visible" aria-hidden="true">
+                <defs>
+                    <linearGradient id="gCono" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" stop-color="#ffd98a" stop-opacity="0.42"/>
+                        <stop offset="1" stop-color="#ffd98a" stop-opacity="0.02"/>
+                    </linearGradient>
+                    <radialGradient id="gHalo">
+                        <stop offset="0" stop-color="#ffe3a3" stop-opacity="0.85"/>
+                        <stop offset="1" stop-color="#ffc857" stop-opacity="0"/>
+                    </radialGradient>
+                    <radialGradient id="gRojo" gradientUnits="userSpaceOnUse" cx="670" cy="125" r="650">
+                        <stop offset="0" stop-color="#ff5d5d" stop-opacity="0.65"/>
+                        <stop offset="1" stop-color="#ff1f1f" stop-opacity="0.12"/>
+                    </radialGradient>
+                </defs>
+                <rect class="pared" x="-800" y="-600" width="2400" height="945"/>
+                <rect class="piso" x="-800" y="345" width="2400" height="500"/>
+                <!-- Zócalo y tablas del piso -->
+                <rect class="madera" x="-800" y="340" width="2400" height="6"/>
+                <path d="M-800 372H1600M-800 405H1600M90 346l-26 26M250 372l-12 33M560 346l12 26M720 372l30 33M330 405l-14 35M505 405l14 35" stroke="#000" stroke-opacity="0.22" stroke-width="2" fill="none"/>
+                <!-- Alfombra -->
+                <ellipse class="mueble" cx="400" cy="396" rx="215" ry="24" opacity="0.55"/>
+                <ellipse cx="400" cy="396" rx="180" ry="18" fill="none" stroke="#fff" stroke-opacity="0.08" stroke-width="3"/>
+                <!-- Repisa con libros -->
+                <rect class="madera" x="716" y="196" width="84" height="7" rx="2"/>
+                <path class="mueble-2" d="M724 160h12v36h-12zM752 154h10v42h-10z"/>
+                <path class="planta" d="M738 166h12v30h-12zM768 196l14-33 10 4-14 33z"/>
+                <!-- Ventana -->
+                <rect class="madera" x="62" y="92" width="150" height="150" rx="6"/>
+                <rect x="70" y="100" width="134" height="134" fill="#0a1626"/>
+                <circle cx="168" cy="134" r="15" fill="#d7e4ee"/>
+                <circle cx="175" cy="129" r="13" fill="#0a1626"/>
+                <g fill="#d7e4ee"><circle cx="96" cy="126" r="2"/><circle cx="123" cy="158" r="1.5"/><circle cx="104" cy="202" r="1.5"/><circle cx="181" cy="190" r="2"/></g>
+                <path class="madera" d="M135 100h5v134h-5zM70 165h134v5H70z"/>
+                <!-- Cortinas -->
+                <rect class="madera" x="36" y="80" width="202" height="6" rx="3"/>
+                <path class="mueble" d="M44 86h30c-4 60 2 120-8 176H40c8-60-2-116 4-176zM200 86h30c6 60-4 116 4 176h-26c-10-56-4-116-8-176z"/>
+                <!-- Sombra del sofá -->
+                <ellipse cx="400" cy="381" rx="175" ry="9" fill="#000" opacity="0.3"/>
+                <!-- Luz -->
+                <path class="cono" d="M368 124h64l190 262H178z" fill="url(#gCono)"/>
+                <ellipse class="charco" cx="400" cy="388" rx="235" ry="30" fill="#ffd98a" fill-opacity="0.13"/>
+                <circle class="halo" cx="400" cy="130" r="95" fill="url(#gHalo)"/>
+                <path d="M400-600V76" stroke="#51666d" stroke-width="3"/>
+                <circle class="bombilla" cx="400" cy="122" r="17"/>
+                <path class="mueble-2" d="M354 124c0-31 20-50 46-50s46 19 46 50z"/>
+                <!-- Sofá -->
+                <rect class="mueble" x="252" y="248" width="296" height="86" rx="22"/>
+                <rect class="mueble-2" x="276" y="297" width="122" height="48" rx="10"/>
+                <rect class="mueble-2" x="402" y="297" width="122" height="48" rx="10"/>
+                <rect class="mueble" x="232" y="282" width="52" height="82" rx="18"/>
+                <rect class="mueble" x="516" y="282" width="52" height="82" rx="18"/>
+                <rect class="mueble" x="270" y="338" width="260" height="26" rx="6"/>
+                <path class="madera" d="M250 364h10v16h-10zM540 364h10v16h-10z"/>
+                <!-- Cojines -->
+                <rect class="madera" x="292" y="264" width="52" height="42" rx="12" transform="rotate(-9 318 285)"/>
+                <rect class="planta" x="458" y="264" width="52" height="42" rx="12" transform="rotate(9 484 285)"/>
+                <!-- Planta -->
+                <path class="planta" d="M138 318c-42-8-52-42-48-62 30 6 48 28 48 62zM142 312c-4-44 14-72 40-82 10 38-6 70-40 82zM140 320c-20-34-10-76 4-96 22 30 20 68-4 96z"/>
+                <path class="madera" d="M112 316h58l-8 56h-42z"/>
+                <!-- Mesa y cuadro -->
+                <path class="madera" d="M604 308h104v9H604zM614 317h8v58h-8zM690 317h8v58h-8z"/>
+                <path class="mueble-2" d="M640 308c-9-17-4-34 6-40v-8h16v8c10 6 15 23 6 40z"/>
+                <rect class="madera" x="520" y="130" width="76" height="56" rx="4"/>
+                <path class="mueble-2" d="m528 178 20-26 14 15 9-9 17 20z"/>
+                <!-- Sirena -->
+                <rect class="rojo" x="-800" y="-600" width="2400" height="1445" fill="url(#gRojo)"/>
+                <path class="sirena" d="M650 132v-14a21 21 0 0 1 42 0v14z"/>
+                <rect class="madera" x="642" y="132" width="58" height="11" rx="3"/>
+            </svg>
+        </div>
+        <div class="lectura">
+            <div>
+                <p id="estadoLuz" aria-live="assertive">Luz Principal: APAGADA</p>
+                <p id="detalleLuz">Di “Encender”, “Apagar” o “Alerta”.</p>
+            </div>
+            <button id="btnSilenciar" type="button" onclick="ejecutarAccion('apagar')" hidden>Desactivar alerta</button>
+        </div>
+    </section>
+
+    <section id="pComandos" class="panel" aria-labelledby="tituloComandos">
+        <div class="cabecera">
+            <h2 id="tituloComandos">Comandos de voz</h2>
+            <span class="nota">Se ejecutan desde 80&nbsp;%</span>
+        </div>
+        <ul id="probabilidades"></ul>
+    </section>
+
+    <section id="pAudio" class="panel" aria-labelledby="tituloAudio">
+        <div class="cabecera">
+            <h2 id="tituloAudio">Espectrograma en vivo</h2>
+            <span class="nota">Lo que analiza el modelo</span>
+        </div>
+        <div class="lienzo">
+            <canvas id="espectro" width="430" height="116" aria-hidden="true"></canvas>
+            <p id="sinAudio">Activa el micrófono para ver tu voz.</p>
+        </div>
+    </section>
+
+    <section id="pHistorial" class="panel" aria-labelledby="tituloHistorial">
+        <div class="cabecera">
+            <h2 id="tituloHistorial">Historial de comandos</h2>
+            <span class="nota" id="total">0 en esta sesión</span>
+        </div>
+        <div class="tabla" tabindex="0">
+            <table>
+                <thead><tr><th scope="col">Hora</th><th scope="col">Comando</th><th scope="col">Origen</th><th scope="col">Confianza</th></tr></thead>
+                <tbody id="historial"><tr class="vacio"><td colspan="4">Aún no se ha detectado ningún comando.</td></tr></tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<!-- Librerías de TensorFlow.js y Speech Commands -->
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@1.3.1/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/speech-commands@0.4.0/dist/speech-commands.min.js"></script>
+
+<script>
+    // Resuelve la URL absoluta requerida por speech-commands
+    const URL_MODELO = new URL("./my_audio_model/", window.location.href).href;
+    let recognizer = null;
+    let ultimoComando = "";
+    let totalComandos = 0;
+    let porVoz = 0;
+    let sumaConfianza = 0;
+    let encendidaDesde = null;
+    let msEncendida = 0;
+
+    const $ = id => document.getElementById(id);
+
+    // La clave coincide con el nombre de la clase del modelo en minúsculas
+    const COMANDOS = {
+        "encender": { titulo: "Encender", efecto: "Prende la luz", tono: "var(--luz)",
+            icono: "M9 18h6M10 21.500h4M12 2.500a6.500 6.500 0 0 0-4 11.600c.8.700 1 1.400 1 2.400h6c0-1 .2-1.700 1-2.400a6.500 6.500 0 0 0-4-11.600Z" },
+        "apagar": { titulo: "Apagar", efecto: "Apaga la luz", tono: "#9db8ff",
+            icono: "M20.500 14.500A8.500 8.500 0 0 1 9.500 3.500a8.500 8.500 0 1 0 11 11Z" },
+        "alerta": { titulo: "Alerta", efecto: "Activa la alarma visual", tono: "var(--peligro)",
+            icono: "M7 18v-6a5 5 0 0 1 10 0v6M4.500 18h15v3h-15zM12 2v2M3.500 6 5 7.500M20.500 6 19 7.500" },
+        "ruido de fondo": { titulo: "Ruido de fondo", efecto: "No ejecuta nada", tono: "var(--voz)",
+            icono: "M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" }
+    };
+
+    // Una fila por clase: medidor de confianza y, si es comando, control manual
+    const filas = {};
+    for (const [clave, c] of Object.entries(COMANDOS)) {
+        const li = document.createElement("li");
+        li.className = "comando";
+        li.style.setProperty("--tono", c.tono);
+        const manual = clave === "ruido de fondo" ? "" :
+            `<button type="button" aria-label="Probar ${c.titulo} manualmente">Probar</button>`;
+        li.innerHTML = `
+            <span class="icono"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${c.icono}"/></svg></span>
+            <div class="nombre"><strong>${c.titulo}</strong><span>${c.efecto}</span></div>
+            <span class="valor">0.0%</span>
+            <div class="medidor"><div class="relleno"></div>${manual ? '<i class="umbral"></i>' : ""}</div>
+            ${manual}`;
+        li.querySelector("button")?.addEventListener("click", () => ejecutarAccion(clave));
+        $("probabilidades").append(li);
+        filas[clave] = li;
+    }
+
+    async function crearModelo() {
+        const checkpointURL = URL_MODELO + "model.json";
+        const metadataURL = URL_MODELO + "metadata.json";
+
+        const rec = speechCommands.create(
+            "BROWSER_FFT",
+            undefined,
+            checkpointURL,
+            metadataURL
+        );
+        await rec.ensureModelLoaded();
+        return rec;
+    }
+
+    function mostrarEstado(texto, activo = false) {
+        $("estadoSistema").textContent = texto;
+        $("estadoSistema").dataset.activo = activo;
+    }
+
+    function mostrarLecturas(clases, scores) {
+        let mejorIndice = 0;
+        for (let i = 0; i < clases.length; i++) {
+            if (scores[i] > scores[mejorIndice]) mejorIndice = i;
+        }
+        clases.forEach((nombre, i) => {
+            const fila = filas[nombre.toLowerCase()];
+            if (!fila) return;
+            fila.querySelector(".valor").textContent = (scores[i] * 100).toFixed(1) + "%";
+            fila.querySelector(".relleno").style.transform = `scaleX(${scores[i]})`;
+            fila.classList.toggle("activo", i === mejorIndice);
+        });
+        return mejorIndice;
+    }
+
+    // Desplaza el lienzo y dibuja la mitad nueva de cada ventana (overlapFactor 0.5)
+    function dibujarEspectro({ data, frameSize }) {
+        const lienzo = $("espectro");
+        const ctx = lienzo.getContext("2d");
+        const cuadros = data.length / frameSize;
+        const nuevos = Math.ceil(cuadros / 2);
+        const alto = lienzo.height;
+
+        let min = Infinity, max = -Infinity;
+        for (const v of data) {
+            if (!Number.isFinite(v)) continue;
+            if (v < min) min = v;
+            if (v > max) max = v;
+        }
+        const rango = max - min || 1;
+
+        ctx.drawImage(lienzo, -nuevos * 2, 0);
+        for (let x = 0; x < nuevos; x++) {
+            const cuadro = cuadros - nuevos + x;
+            for (let y = 0; y < alto; y++) {
+                const v = data[cuadro * frameSize + (alto - 1 - y)];
+                const n = Number.isFinite(v) ? (v - min) / rango : 0;
+                ctx.fillStyle = `hsl(${185 - n * 140} 75% ${4 + n * n * 68}%)`;
+                ctx.fillRect(lienzo.width - (nuevos - x) * 2, y, 2, 1);
+            }
+        }
+    }
+
+    async function iniciarEscucha() {
+        $("btnIniciar").disabled = true;
+        mostrarEstado("Cargando modelo de audio…");
+
+        try {
+            if (!recognizer) recognizer = await crearModelo();
+            const clases = recognizer.wordLabels();
+
+            await recognizer.listen(result => {
+                const scores = result.scores;
+                const mejorIndice = mostrarLecturas(clases, scores);
+                if (result.spectrogram) dibujarEspectro(result.spectrogram);
+
+                // Ejecutar acción solo si supera 80% de confianza
+                const comando = clases[mejorIndice].toLowerCase();
+                const confianza = scores[mejorIndice];
+
+                if (confianza >= 0.80 && comando !== ultimoComando) {
+                    ejecutarAccion(comando, (confianza * 100).toFixed(0));
+                }
+            }, {
+                includeSpectrogram: true,
+                probabilityThreshold: 0.75,
+                invokeCallbackOnNoiseAndUnknown: true,
+                overlapFactor: 0.50
+            });
+
+            $("btnDetener").disabled = false;
+            $("sinAudio").hidden = true;
+            mostrarEstado("Escuchando comandos…", true);
+        } catch (error) {
+            console.error(error);
+            $("btnIniciar").disabled = false;
+            mostrarEstado(error.name === "NotAllowedError"
+                ? "Micrófono bloqueado. Permítelo en el navegador y vuelve a activar."
+                : "No se pudo iniciar. Usa Live Server y revisa tu conexión y micrófono.");
+        }
+    }
+
+    function cambiarLuz(estado, texto) {
+        $("habitacion").dataset.estado = estado;
+        $("estadoLuz").textContent = texto;
+        $("kLuz").textContent = { encendido: "Encendida", apagado: "Apagada", alerta: "En alerta" }[estado];
+        if (estado === "encendido") {
+            encendidaDesde ??= Date.now();
+        } else if (encendidaDesde) {
+            msEncendida += Date.now() - encendidaDesde;
+            encendidaDesde = null;
+        }
+        actualizarTiempo();
+        $("btnSilenciar").hidden = estado !== "alerta";
+    }
+
+    function actualizarTiempo() {
+        const seg = Math.floor((msEncendida + (encendidaDesde ? Date.now() - encendidaDesde : 0)) / 1000);
+        const mm = String(Math.floor(seg / 60)).padStart(2, "0");
+        const ss = String(seg % 60).padStart(2, "0");
+        $("kTiempo").textContent = `${mm}:${ss} encendida en esta sesión`;
+    }
+    setInterval(actualizarTiempo, 1000);
+
+    // Sin porcentaje, la acción viene de un botón
+    function ejecutarAccion(comando, pct) {
+        if (comando.includes("encender")) {
+            cambiarLuz("encendido", "Luz Principal: ENCENDIDA");
+        } else if (comando.includes("apagar")) {
+            cambiarLuz("apagado", "Luz Principal: APAGADA");
+        } else if (comando.includes("alerta")) {
+            cambiarLuz("alerta", "¡MODO ALERTA ACTIVADO!");
+        } else {
+            return;
+        }
+        ultimoComando = comando;
+        registrarHistorial(comando, pct);
+    }
+
+    function registrarHistorial(comando, pct) {
+        const hora = new Date().toLocaleTimeString();
+        const c = COMANDOS[comando];
+        const origen = pct === undefined ? "Botón" : "Voz";
+        const cuerpo = $("historial");
+        cuerpo.querySelector(".vacio")?.remove();
+
+        const fila = document.createElement("tr");
+        fila.style.setProperty("--tono", c.tono);
+        fila.innerHTML = `<td>${hora}</td><td><strong>${c.titulo.toUpperCase()}</strong></td>` +
+                         `<td>${origen}</td><td>${pct === undefined ? "–" : pct + "%"}</td>`;
+        cuerpo.prepend(fila);
+
+        $("total").textContent = `${++totalComandos} en esta sesión`;
+        if (pct !== undefined) {
+            porVoz++;
+            sumaConfianza += Number(pct);
+            $("kMedia").textContent = Math.round(sumaConfianza / porVoz) + "%";
+        }
+        $("kTotal").textContent = totalComandos;
+        $("kOrigen").textContent = `${porVoz} por voz, ${totalComandos - porVoz} por botón`;
+        $("kUltima").textContent = c.titulo;
+        $("kCuando").textContent = `${hora}, por ${origen.toLowerCase()}`;
+        $("detalleLuz").textContent = `Último cambio a las ${hora}, por ${origen.toLowerCase()}.`;
+    }
+
+    async function detenerEscucha() {
+        if (recognizer && recognizer.isListening()) {
+            await recognizer.stopListening();
+            $("btnIniciar").disabled = false;
+            $("btnDetener").disabled = true;
+            mostrarEstado("Micrófono detenido");
+        }
+    }
+</script>
+</body>
+</html>
